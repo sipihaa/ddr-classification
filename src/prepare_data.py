@@ -26,6 +26,7 @@ image_paths.extend(f"DR_grading/train/{file}" for file in train["image"])
 image_paths.extend(f"DR_grading/valid/{file}" for file in valid["image"])
 image_paths.extend(f"DR_grading/test/{file}" for file in test["image"])
 
+Path("data/raw").mkdir(parents=True, exist_ok=True)
 snapshot_download(
     repo_id="ctmedtech/DDR-dataset",
     repo_type="dataset",

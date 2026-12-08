@@ -1,0 +1,147 @@
+from pathlib import Path
+from PIL import Image
+from torchvision.models import ResNet50_Weights, resnet50
+from clearml import Task
+import torch
+import pandas as pd
+from sklearn.metrics import cohen_kappa_score
+
+
+num_epochs = 2
+batch_size = 2
+learning_rate = 0.001
+
+
+def load_sample(row, image_dir, transform):
+    image_path = Path(image_dir) / row["image"]
+
+    with Image.open(image_path) as photo:
+        image_tensor = transform(photo.convert("RGB"))
+
+    return image_tensor, int(row["label"])
+
+
+def load_batch(rows, image_dir, transform):
+    images = []
+    labels = []
+
+    for _, row in rows.iterrows():
+        image, label = load_sample(row, image_dir, transform)
+        images.append(image)
+        labels.append(label)
+
+    return torch.stack(images), torch.tensor(labels, dtype=torch.long)
+
+
+task = Task.init(
+    project_name="DDR Classification",
+    task_name="test",
+    reuse_last_task_id=False,
+)
+logger = task.get_logger()
+
+weights = ResNet50_Weights.IMAGENET1K_V2
+model = resnet50(weights=weights)
+
+in_features = model.fc.in_features
+model.fc = torch.nn.Linear(in_features, 5)
+
+preprocess = weights.transforms()
+
+train = pd.read_csv("data/info/train.csv")
+train = train.iloc[:5]
+valid = pd.read_csv("data/info/valid.csv")
+valid = valid.iloc[:3]
+
+task.connect({
+    "num_epochs": num_epochs,
+    "batch_size": batch_size,
+    "learning_rate": learning_rate,
+    "train_images": len(train),
+    "valid_images": len(valid),
+}, name="training")
+
+loss_fn = torch.nn.CrossEntropyLoss()
+optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
+
+for epoch in range(num_epochs):
+    model.train()
+    print(f"Эпоха {epoch + 1}/{num_epochs}")
+
+    train_total_loss = 0.0
+    train_targets = []
+    train_predictions = []
+
+    for start in range(0, len(train), batch_size):
+        batch_rows = train.iloc[start : start + batch_size]
+        images, labels = load_batch(
+            batch_rows,
+            "data/raw/DR_grading/train",
+            preprocess
+        )
+    
+        optimizer.zero_grad()
+
+        logits = model(images)
+        loss = loss_fn(logits, labels)
+        loss.backward()
+        train_total_loss += loss.item() * len(labels)
+
+        predictions = logits.argmax(dim=1)
+        train_targets.extend(labels.tolist())
+        train_predictions.extend(predictions.tolist())
+
+        optimizer.step()
+    
+        print(f"Снимков в батче: {len(labels)}, loss: {loss.item():.4f}")
+
+    train_loss = train_total_loss / len(train)
+    print(f"Средний train loss: {train_loss:.4f}")
+
+    train_qwk = cohen_kappa_score(
+        train_targets,
+        train_predictions,
+        labels=[0, 1, 2, 3, 4],
+        weights="quadratic"
+    )
+
+    model.eval()
+
+    valid_total_loss = 0.0
+    valid_targets = []
+    valid_predictions = []
+
+    with torch.no_grad():
+        for start in range(0, len(valid), batch_size):
+            batch_rows = valid.iloc[start : start + batch_size]
+            images, labels = load_batch(
+                batch_rows,
+                "data/raw/DR_grading/valid",
+                preprocess,
+            )
+
+            logits = model(images)
+            loss = loss_fn(logits, labels)
+            valid_total_loss += loss.item() * len(labels)
+
+            predictions = logits.argmax(dim=1)
+            valid_targets.extend(labels.tolist())
+            valid_predictions.extend(predictions.tolist())
+
+    valid_loss = valid_total_loss / len(valid)
+    print(f"Средний valid loss: {valid_loss:.4f}")
+
+    valid_qwk = cohen_kappa_score(
+        valid_targets,
+        valid_predictions,
+        labels=[0, 1, 2, 3, 4],
+        weights="quadratic"
+    )
+
+    logger.report_scalar("QWK", "train", train_qwk, iteration=epoch + 1)
+    logger.report_scalar("QWK", "valid", valid_qwk, iteration=epoch + 1)
+
+    logger.report_scalar("loss", "train", train_loss, iteration=epoch + 1)
+    logger.report_scalar("loss", "valid", valid_loss, iteration=epoch + 1)
+
+task.close()
