@@ -4,8 +4,10 @@ from torchvision.models import ResNet50_Weights, resnet50
 from clearml import Task
 import torch
 import pandas as pd
-from sklearn.metrics import cohen_kappa_score
+from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
+
+class_labels = [0, 1, 2, 3, 4]
 
 num_epochs = 2
 batch_size = 2
@@ -37,6 +39,7 @@ task = Task.init(
     project_name="DDR Classification",
     task_name="test",
     reuse_last_task_id=False,
+    auto_connect_frameworks={"pytorch": False}
 )
 logger = task.get_logger()
 
@@ -49,31 +52,37 @@ model.fc = torch.nn.Linear(in_features, 5)
 preprocess = weights.transforms()
 
 train = pd.read_csv("data/info/train.csv")
-train = train.iloc[:5]
 valid = pd.read_csv("data/info/valid.csv")
-valid = valid.iloc[:3]
 
 task.connect({
     "num_epochs": num_epochs,
     "batch_size": batch_size,
     "learning_rate": learning_rate,
     "train_images": len(train),
-    "valid_images": len(valid),
+    "valid_images": len(valid)
 }, name="training")
 
 loss_fn = torch.nn.CrossEntropyLoss()
 optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
 
+weights_dir = Path("weights") / task.id
+weights_dir.mkdir(parents=True, exist_ok=True)
+
+best_epoch = None
+best_qwk = float("-inf")
+
 for epoch in range(num_epochs):
     model.train()
     print(f"Эпоха {epoch + 1}/{num_epochs}")
+
+    train_epoch = train.sample(frac=1, random_state=52 + epoch)
 
     train_total_loss = 0.0
     train_targets = []
     train_predictions = []
 
-    for start in range(0, len(train), batch_size):
-        batch_rows = train.iloc[start : start + batch_size]
+    for start in range(0, len(train_epoch), batch_size):
+        batch_rows = train_epoch.iloc[start : start + batch_size]
         images, labels = load_batch(
             batch_rows,
             "data/raw/DR_grading/train",
@@ -97,13 +106,15 @@ for epoch in range(num_epochs):
 
     train_loss = train_total_loss / len(train)
     print(f"Средний train loss: {train_loss:.4f}")
+    logger.report_scalar("loss", "train", train_loss, iteration=epoch + 1)
 
     train_qwk = cohen_kappa_score(
         train_targets,
         train_predictions,
-        labels=[0, 1, 2, 3, 4],
+        labels=class_labels,
         weights="quadratic"
     )
+    logger.report_scalar("QWK", "train", train_qwk, iteration=epoch + 1)
 
     model.eval()
 
@@ -130,18 +141,53 @@ for epoch in range(num_epochs):
 
     valid_loss = valid_total_loss / len(valid)
     print(f"Средний valid loss: {valid_loss:.4f}")
+    logger.report_scalar("loss", "valid", valid_loss, iteration=epoch + 1)
 
     valid_qwk = cohen_kappa_score(
         valid_targets,
         valid_predictions,
-        labels=[0, 1, 2, 3, 4],
+        labels=class_labels,
         weights="quadratic"
     )
-
-    logger.report_scalar("QWK", "train", train_qwk, iteration=epoch + 1)
     logger.report_scalar("QWK", "valid", valid_qwk, iteration=epoch + 1)
 
-    logger.report_scalar("loss", "train", train_loss, iteration=epoch + 1)
-    logger.report_scalar("loss", "valid", valid_loss, iteration=epoch + 1)
+    valid_matrix = confusion_matrix(
+        valid_targets,
+        valid_predictions,
+        labels=class_labels,
+        normalize="true",
+    )
+    axis_labels = [str(label) for label in class_labels]
+
+    logger.report_confusion_matrix(
+        title="Confusion matrix",
+        series="valid",
+        matrix=valid_matrix,
+        iteration=epoch + 1,
+        xaxis="Предсказанная стадия",
+        yaxis="Истинная стадия",
+        xlabels=axis_labels,
+        ylabels=axis_labels,
+        yaxis_reversed=True,
+    )
+
+    epoch_path = weights_dir / f"epoch_{epoch + 1:02d}.pt"
+    torch.save(model.state_dict(), epoch_path)
+
+    if valid_qwk > best_qwk:
+        best_qwk = valid_qwk
+        best_epoch = epoch + 1
+
+
+best_path = weights_dir / f"epoch_{best_epoch:02d}.pt"
+task.upload_artifact(
+    name="best_weights",
+    artifact_object=str(best_path),
+    metadata={
+        "epoch": str(best_epoch),
+        "valid_qwk": str(best_qwk),
+    },
+    wait_on_upload=True,
+)
 
 task.close()
