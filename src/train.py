@@ -9,7 +9,7 @@ from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
 class_labels = [0, 1, 2, 3, 4]
 
-num_epochs = 25
+num_epochs = 15
 batch_size = 8
 learning_rate = 0.001
 
@@ -44,6 +44,9 @@ task = Task.init(
 )
 logger = task.get_logger()
 
+train = pd.read_csv("data/info/train.csv")
+valid = pd.read_csv("data/info/valid.csv")
+
 weights = ResNet50_Weights.IMAGENET1K_V2
 model = resnet50(weights=weights)
 
@@ -56,17 +59,20 @@ print(f"Устройство обучения: {torch.cuda.get_device_name(devic
 
 preprocess = weights.transforms()
 
-loss_fn = torch.nn.CrossEntropyLoss()
-optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
+class_counts = train["label"].value_counts().reindex(class_labels)
 
-train = pd.read_csv("data/info/train.csv")
-valid = pd.read_csv("data/info/valid.csv")
+weight_values = (class_counts.max() / class_counts).pow(1)
+class_weights = torch.tensor(weight_values.tolist(), dtype=torch.float32, device=device)
+
+loss_fn = torch.nn.CrossEntropyLoss(weight=class_weights)
+optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
 
 task.connect({
     "num_epochs": num_epochs,
     "batch_size": batch_size,
     "learning_rate": learning_rate,
-    "loss_function": type(loss_fn).__name__,
+    "loss_function": type(loss_fn).__name__ + '_weighted',
+    "class_weights": str(class_weights.tolist()),
     "optimizer": type(optimizer).__name__,
     "train_images": len(train),
     "valid_images": len(valid)
@@ -84,7 +90,7 @@ for epoch in range(num_epochs):
 
     train_epoch = train.sample(frac=1, random_state=52 + epoch)
 
-    train_total_loss = 0.0
+    train_loss = 0.0
     train_targets = []
     train_predictions = []
 
@@ -104,7 +110,7 @@ for epoch in range(num_epochs):
         logits = model(images)
         loss = loss_fn(logits, labels)
         loss.backward()
-        train_total_loss += loss.item() * len(labels)
+        train_loss += loss.item()
 
         predictions = logits.argmax(dim=1)
         train_targets.extend(labels.tolist())
@@ -114,8 +120,7 @@ for epoch in range(num_epochs):
     
         print(f"Снимков в батче: {len(labels)}, loss: {loss.item():.4f}")
 
-    train_loss = train_total_loss / len(train)
-    print(f"Средний train loss: {train_loss:.4f}")
+    print(f"train loss: {train_loss:.4f}")
     logger.report_scalar("loss", "train", train_loss, iteration=epoch + 1)
 
     train_qwk = cohen_kappa_score(
@@ -128,7 +133,7 @@ for epoch in range(num_epochs):
 
     model.eval()
 
-    valid_total_loss = 0.0
+    valid_loss = 0.0
     valid_targets = []
     valid_predictions = []
 
@@ -146,14 +151,13 @@ for epoch in range(num_epochs):
 
             logits = model(images)
             loss = loss_fn(logits, labels)
-            valid_total_loss += loss.item() * len(labels)
+            valid_loss += loss.item()
 
             predictions = logits.argmax(dim=1)
             valid_targets.extend(labels.tolist())
             valid_predictions.extend(predictions.tolist())
 
-    valid_loss = valid_total_loss / len(valid)
-    print(f"Средний valid loss: {valid_loss:.4f}")
+    print(f"valid loss: {valid_loss:.4f}")
     logger.report_scalar("loss", "valid", valid_loss, iteration=epoch + 1)
 
     valid_qwk = cohen_kappa_score(
