@@ -1,5 +1,18 @@
 services:
   prepare:
-    build: .
+    build:
+      context: .
+      target: prepare
     volumes:
       - ./data:/app/data
+  train:
+    build:
+      context: .
+      target: train
+    gpus: all
+    volumes:
+      - ./data:/app/data:ro
+      - ./weights:/app/weights
+    env_file:
+      - path: .env
+        required: false

@@ -39,7 +39,8 @@ task = Task.init(
     project_name="DDR Classification",
     task_name="test",
     reuse_last_task_id=False,
-    auto_connect_frameworks={"pytorch": False}
+    auto_connect_frameworks={"pytorch": False},
+    output_uri=True
 )
 logger = task.get_logger()
 
@@ -48,6 +49,10 @@ model = resnet50(weights=weights)
 
 in_features = model.fc.in_features
 model.fc = torch.nn.Linear(in_features, 5)
+
+device = torch.device("cuda")
+model.to(device)
+print(f"Устройство обучения: {torch.cuda.get_device_name(device)}")
 
 preprocess = weights.transforms()
 
@@ -88,6 +93,9 @@ for epoch in range(num_epochs):
             "data/raw/DR_grading/train",
             preprocess
         )
+
+        images = images.to(device)
+        labels = labels.to(device)
     
         optimizer.zero_grad()
 
@@ -130,6 +138,9 @@ for epoch in range(num_epochs):
                 "data/raw/DR_grading/valid",
                 preprocess,
             )
+
+            images = images.to(device)
+            labels = labels.to(device)
 
             logits = model(images)
             loss = loss_fn(logits, labels)
