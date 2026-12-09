@@ -9,7 +9,7 @@ from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
 class_labels = [0, 1, 2, 3, 4]
 
-num_epochs = 15
+num_epochs = 8
 batch_size = 8
 learning_rate = 0.001
 
@@ -61,7 +61,7 @@ preprocess = weights.transforms()
 
 class_counts = train["label"].value_counts().reindex(class_labels)
 
-weight_values = (class_counts.max() / class_counts).pow(1)
+weight_values = (class_counts.max() / class_counts).pow(0.5)
 class_weights = torch.tensor(weight_values.tolist(), dtype=torch.float32, device=device)
 
 loss_fn = torch.nn.CrossEntropyLoss(weight=class_weights)
