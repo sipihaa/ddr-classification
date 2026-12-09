@@ -9,8 +9,8 @@ from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
 class_labels = [0, 1, 2, 3, 4]
 
-num_epochs = 2
-batch_size = 2
+num_epochs = 25
+batch_size = 8
 learning_rate = 0.001
 
 
@@ -37,7 +37,7 @@ def load_batch(rows, image_dir, transform):
 
 task = Task.init(
     project_name="DDR Classification",
-    task_name="test",
+    task_name="ResNet-50",
     reuse_last_task_id=False,
     auto_connect_frameworks={"pytorch": False},
     output_uri=True
@@ -56,6 +56,9 @@ print(f"Устройство обучения: {torch.cuda.get_device_name(devic
 
 preprocess = weights.transforms()
 
+loss_fn = torch.nn.CrossEntropyLoss()
+optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
+
 train = pd.read_csv("data/info/train.csv")
 valid = pd.read_csv("data/info/valid.csv")
 
@@ -63,12 +66,11 @@ task.connect({
     "num_epochs": num_epochs,
     "batch_size": batch_size,
     "learning_rate": learning_rate,
+    "loss_function": type(loss_fn).__name__,
+    "optimizer": type(optimizer).__name__,
     "train_images": len(train),
     "valid_images": len(valid)
 }, name="training")
-
-loss_fn = torch.nn.CrossEntropyLoss()
-optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)    
 
 weights_dir = Path("weights") / task.id
 weights_dir.mkdir(parents=True, exist_ok=True)
