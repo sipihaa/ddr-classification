@@ -9,8 +9,8 @@ from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
 class_labels = [0, 1, 2, 3, 4]
 
-image_size = 512
-num_epochs = 1
+image_size = 640
+num_epochs = 12
 batch_size = 8
 learning_rate = 0.001
 
