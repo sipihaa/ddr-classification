@@ -9,7 +9,8 @@ from sklearn.metrics import cohen_kappa_score, confusion_matrix
 
 class_labels = [0, 1, 2, 3, 4]
 
-num_epochs = 8
+image_size = 1024
+num_epochs = 1
 batch_size = 8
 learning_rate = 0.001
 
@@ -37,7 +38,8 @@ def load_batch(rows, image_dir, transform):
 
 task = Task.init(
     project_name="DDR Classification",
-    task_name="ResNet-50",
+    # task_name="ResNet-50",
+    task_name="big-image-test",
     reuse_last_task_id=False,
     auto_connect_frameworks={"pytorch": False},
     output_uri=True
@@ -57,7 +59,7 @@ device = torch.device("cuda")
 model.to(device)
 print(f"Устройство обучения: {torch.cuda.get_device_name(device)}")
 
-preprocess = weights.transforms()
+preprocess = weights.transforms(preprocess = weights.transforms(resize_size=image_size, crop_size=image_size))
 
 class_counts = train["label"].value_counts().reindex(class_labels)
 
@@ -74,6 +76,7 @@ task.connect({
     "loss_function": type(loss_fn).__name__ + '_weighted',
     "class_weights": str(class_weights.tolist()),
     "optimizer": type(optimizer).__name__,
+    "image_size": image_size,
     "train_images": len(train),
     "valid_images": len(valid)
 }, name="training")
