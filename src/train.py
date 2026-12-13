@@ -38,8 +38,7 @@ def load_batch(rows, image_dir, transform):
 
 task = Task.init(
     project_name="DDR Classification",
-    # task_name="ResNet-50",
-    task_name="big-image-test",
+    task_name="ResNet-50",
     reuse_last_task_id=False,
     auto_connect_frameworks={"pytorch": False},
     output_uri=True
