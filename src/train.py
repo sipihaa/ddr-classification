@@ -59,7 +59,7 @@ device = torch.device("cuda")
 model.to(device)
 print(f"Устройство обучения: {torch.cuda.get_device_name(device)}")
 
-preprocess = weights.transforms(preprocess = weights.transforms(resize_size=image_size, crop_size=image_size))
+preprocess = weights.transforms(resize_size=image_size, crop_size=image_size)
 
 class_counts = train["label"].value_counts().reindex(class_labels)
 
