@@ -6,3 +6,5 @@ torch==2.6.0
 torchvision==0.21.0
 clearml==2.2.0
 scikit-learn==1.9.1
+fastapi==0.168.0
+uvicorn==0.34.3
