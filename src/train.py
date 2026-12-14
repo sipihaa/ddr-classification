@@ -1,10 +1,11 @@
 from pathlib import Path
-from PIL import Image
 from torchvision.models import ResNet50_Weights, resnet50
 from clearml import Task
 import torch
 import pandas as pd
 from sklearn.metrics import cohen_kappa_score, confusion_matrix
+
+from src.data import load_batch
 
 
 class_labels = [0, 1, 2, 3, 4]
@@ -13,27 +14,6 @@ image_size = 640
 num_epochs = 12
 batch_size = 8
 learning_rate = 0.001
-
-
-def load_sample(row, image_dir, transform):
-    image_path = Path(image_dir) / row["image"]
-
-    with Image.open(image_path) as photo:
-        image_tensor = transform(photo.convert("RGB"))
-
-    return image_tensor, int(row["label"])
-
-
-def load_batch(rows, image_dir, transform):
-    images = []
-    labels = []
-
-    for _, row in rows.iterrows():
-        image, label = load_sample(row, image_dir, transform)
-        images.append(image)
-        labels.append(label)
-
-    return torch.stack(images), torch.tensor(labels, dtype=torch.long)
 
 
 task = Task.init(
