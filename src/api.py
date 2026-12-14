@@ -1,8 +1,8 @@
-import torch
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, HTTPException
 from PIL import Image
 from torchvision.models import ResNet50_Weights
 from io import BytesIO
+import torch
 
 from src.model import load_model
 
@@ -19,8 +19,16 @@ def health():
 
 @app.post("/predict")
 def predict(image_bytes: bytes = Body(media_type="image/jpeg")):
-    with Image.open(BytesIO(image_bytes)) as image:
-        batch = preprocess(image.convert("RGB")).unsqueeze(0)
+    try:
+        with Image.open(BytesIO(image_bytes), formats=["JPEG"]) as image:
+            rgb_image = image.convert("RGB")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Не удалось прочитать JPEG-изображение.",
+        ) from exc
+
+    batch = preprocess(rgb_image).unsqueeze(0)
 
     with torch.inference_mode():
         probabilities = model(batch).softmax(dim=1)[0]
