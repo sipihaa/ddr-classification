@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -c requirements.txt pandas pillow clearml scikit-learn
 
-COPY src/train.py ./src/
+COPY src/train.py src/data.py src/model.py src/evaluate.py ./src/
 CMD ["python", "-m", "src.train"]
 
 
